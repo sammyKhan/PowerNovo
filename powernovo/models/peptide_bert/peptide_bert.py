@@ -127,10 +127,15 @@ class PeptideBert(nn.Module):
         return tokens_ids, attention_mask
 
     def score_hypotheses(self, hypotheses: list):
-        prefilter = [i for i, h in enumerate(hypotheses) if not h]
+        # Preserve 1:1 alignment with the input batch. The previous
+        # implementation appended only kept hypotheses, so every
+        # downstream scan_id was shifted by the number of
+        # filtered/discarded items, producing misaligned pw_score.csv
+        # rows (predictions attributed to the wrong input spectrum).
+        prefilter = set(i for i, h in enumerate(hypotheses) if not h)
         sequence_batch = [to_canonical(''.join(h.sequence)) for h in hypotheses if h]
         scored_hypotheses = self.score(sequence_batch)
-        updated_hypotheses = []
+        updated_hypotheses = [[] for _ in hypotheses]
         hyp_idx = 0
 
         for i, h in enumerate(hypotheses):
@@ -152,7 +157,7 @@ class PeptideBert(nn.Module):
             aa_scores = scored_hypotheses[hyp_idx]['aa_scores']
             aa_scores *= min(1.0, h.score * 1.0 / np.exp(abs(h.mass_error) ** 2) / len(sequence))
             h.aa_scores = np.round(scored_hypotheses[hyp_idx]['aa_scores'], 2).tolist()
-            updated_hypotheses.append(h)
+            updated_hypotheses[i] = h
             hyp_idx += 1
         return updated_hypotheses
 
